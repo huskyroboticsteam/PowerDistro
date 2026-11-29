@@ -1,6 +1,6 @@
 #include "ina260.h"
 
-#define timeout 20U
+#define INA260_TIMEOUT_MS 20U
 
 /**
  * Checks whether an INA260 instance has a valid I2C handle and address.
@@ -34,7 +34,7 @@ static ina260_status readRegister16Bit(ina260 *sensor, uint8_t reg, uint16_t *va
 
     if (HAL_I2C_Mem_Read(sensor -> hi2c, (uint16_t) sensor -> address << 1, reg,
                          I2C_MEMADD_SIZE_8BIT, buffer, 2,
-                         timeout) != HAL_OK)
+                         INA260_TIMEOUT_MS) != HAL_OK)
     {
         return i2c_error;
     }
@@ -85,7 +85,7 @@ static ina260_status writeRegister16Bit(ina260 *sensor, uint8_t reg, uint16_t va
  * @return success if the operation completes successfully; otherwise an
  *         error describing invalid arguments, I2C failure, wrong device ID
  */
-ina260_status ina260_init(ina260 *sensor, I2C_HandleTypeDef *hi2c, uint8_t address)
+ina260_status ina260_init(ina260 *sensor, I2C_HandleTypeDef *hi2c, uint8_t address, float overcurrent_limit_A, float overvoltage_limit_V)
 {
     if (sensor == NULL || hi2c == NULL || address > 0x7F)
     {
@@ -94,13 +94,17 @@ ina260_status ina260_init(ina260 *sensor, I2C_HandleTypeDef *hi2c, uint8_t addre
 
     sensor -> hi2c = hi2c;
     sensor -> address = address;
+    sensor -> overcurrent_limit_A = overcurrent_limit_A;
+    sensor -> overvoltage_limit_V = overvoltage_limit_V;
 
     uint16_t mfg_id = 0;
     ina260_status result = readRegister16Bit(sensor, manufacturerIDRegister, &mfg_id);
+
     if (result != success)
     {
         return result;
     }
+
     if (mfg_id != manufacturerIDValue)
     {
         return invalid_id;
@@ -114,13 +118,12 @@ ina260_status ina260_init(ina260 *sensor, I2C_HandleTypeDef *hi2c, uint8_t addre
  *
  * @param sensor the sensor to configure
  * @param type the alert type to enable
- * @param threshold the alert threshold in amps or volts, based on the type
  * @param latch true to keep the alert until its status is read, false for not
  *
  * @return success if the alert is configured, otherwise an error status
  */
 ina260_status ina260_configureAlert(ina260 *sensor, ina260_alert_type type,
-                                    float threshold, bool latch)
+                                    bool latch)
 {
     if (!isValidSensor(sensor))
     {
@@ -133,40 +136,19 @@ ina260_status ina260_configureAlert(ina260 *sensor, ina260_alert_type type,
     switch (type)
     {
         case overcurrent_alert:
-        {
-            const float max_current_A = 32767.0f * (currentLSB_mA / 1000.0f);
-
-            if (!(threshold > 0.0f) || threshold > max_current_A)
-            {
-                return out_of_range;
-            }
-
-            limit = (uint16_t) (threshold / (currentLSB_mA / 1000.0f));
+            limit = (uint16_t) (sensor -> overcurrent_limit_A /
+                               (currentLSB_mA / 1000.0f));
             alert_enable = overcurrentEnable;
             break;
-        }
 
         case overvoltage_alert:
-        {
-            const float max_voltage_V = 65535.0f * (voltageLSB_mV / 1000.0f);
-
-            if (!(threshold > 0.0f) || threshold > max_voltage_V)
-            {
-                return out_of_range;
-            }
-
-            limit = (uint16_t) (threshold / (voltageLSB_mV / 1000.0f));
+            limit = (uint16_t)(sensor->overvoltage_limit_V /
+                               (voltageLSB_mV / 1000.0f));
             alert_enable = overvoltageEnable;
             break;
-        }
 
         default:
             return invalid_argument;
-    }
-
-    if (limit == 0)
-    {
-        return out_of_range;
     }
 
     ina260_status result = writeRegister16Bit(sensor, maskEnableRegister, 0);
@@ -191,16 +173,18 @@ ina260_status ina260_configureAlert(ina260 *sensor, ina260_alert_type type,
 }
 
 /**
- * Reads whether the configured INA260 alert function has triggered.
+ * Reads which configured INA260 alert function has triggered.
  *
  * @param sensor the sensor to read from
- * @param alert_active where the alert state will be stored
+ * @param overcurrent_active where the overcurrent alert state will be stored
+ * @param overvoltage_active where the overvoltage alert state will be stored
  *
  * @return success if the status is read, otherwise an error status
  */
-ina260_status ina260_readAlertStatus(ina260 *sensor, bool *alert_active)
+ina260_status ina260_readAlertStatus(ina260 *sensor, bool *overcurrent_active,
+                                     bool *overvoltage_active)
 {
-    if (alert_active == NULL)
+    if (overcurrent_active == NULL || overvoltage_active == NULL)
     {
         return invalid_argument;
     }
@@ -213,7 +197,9 @@ ina260_status ina260_readAlertStatus(ina260 *sensor, bool *alert_active)
         return result;
     }
 
-    *alert_active = (raw_status & alertFunctionFlag) != 0;
+    bool alert_active = (raw_status & alertFunctionFlag) != 0;
+    *overcurrent_active = alert_active && (raw_status & overcurrentEnable) != 0;
+    *overvoltage_active = alert_active && (raw_status & overvoltageEnable) != 0;
 
     return success;
 }
@@ -331,6 +317,24 @@ ina260_status ina260_readAll(ina260 *sensor, ina260_measurements *measurements)
     if (result != success)
     {
         return result;
+    }
+
+    result = ina260_readAlertStatus(sensor, &values.overcurrent,
+                                    &values.overvoltage);
+    if (result != success)
+    {
+        return result;
+    }
+
+    // redundant, just in case something else goes wrong (fail-safe)
+    if (sensor -> overcurrent_limit_A > 0.0f && values.current_A > sensor -> overcurrent_limit_A)
+    {
+        values.overcurrent = true;
+    }
+
+    if (sensor -> overvoltage_limit_V > 0.0f && values.voltage_V > sensor -> overvoltage_limit_V)
+    {
+        values.overvoltage = true;
     }
 
     *measurements = values;

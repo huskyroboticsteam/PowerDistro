@@ -98,11 +98,17 @@ int main(void)
   MX_I2C3_Init();
   /* USER CODE BEGIN 2 */
 
-  /* USER CODE BEGIN 2 */
-  ina260 ina12v, ina5v;
+  ina260 ina12v;
+  ina260 ina5v;
 
-  ina260_status s12v = ina260_init(&ina12, &hi2c1, 0x40);
-  ina260_status s5v = ina260_init(&ina5,  &hi2c1, 0x41);
+  ina260_status stat12v = ina260_init(&ina12v, &hi2c3, 0x40, 6.5f, 13.2f);
+  ina260_status stat5v  = ina260_init(&ina5v,  &hi2c3, 0x41, 3.0f, 5.5f);
+
+  bool ina12v_ok = (stat12v == success);
+  bool ina5v_ok  = (stat5v == success);
+
+  if (ina12v_ok) ina260_configureAlert(&ina12v, overcurrent_alert, true);
+  if (ina5v_ok)  ina260_configureAlert(&ina5v,  overcurrent_alert, true);
 
   /* USER CODE END 2 */
 
@@ -262,13 +268,24 @@ static void MX_GPIO_Init(void)
 
   /* GPIO Ports Clock Enable */
   __HAL_RCC_GPIOA_CLK_ENABLE();
+  __HAL_RCC_GPIOB_CLK_ENABLE();
   __HAL_RCC_GPIOC_CLK_ENABLE();
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOA, EN_12v_Pin|EN_5v_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pins : EN_12v_Pin EN_5v_Pin */
+  GPIO_InitStruct.Pin = EN_12v_Pin|EN_5v_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
   /*Configure GPIO pins : ALERT_12v_Pin ALERT_5v_Pin */
   GPIO_InitStruct.Pin = ALERT_12v_Pin|ALERT_5v_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
   GPIO_InitStruct.Pull = GPIO_PULLUP;
-  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
   /* EXTI interrupt init*/
   HAL_NVIC_SetPriority(EXTI0_IRQn, 1, 0);

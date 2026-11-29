@@ -38,6 +38,8 @@ typedef struct
     float current_A;
     float voltage_V;
     float power_W;
+    bool overcurrent;
+    bool overvoltage;
 } ina260_measurements;
 
 // address is unshifted 7-bit I2C address
@@ -45,6 +47,10 @@ typedef struct
 {
     I2C_HandleTypeDef *hi2c;
     uint8_t address;
+    // Set in the instance initializer; zero disables the software comparison.
+    float overcurrent_limit_A;
+    float overvoltage_limit_V;
+    
 } ina260;
 
 // holds all possible error types
@@ -53,21 +59,21 @@ typedef enum
     success,
     i2c_error,
     invalid_id,
-    invalid_argument,
-    out_of_range
+    invalid_argument
 } ina260_status;
 
 // initialize instance of ina260 that holds necessary details
-ina260_status ina260_init(ina260 *sensor, I2C_HandleTypeDef *hi2c, uint8_t address);
+ina260_status ina260_init(ina260 *sensor, I2C_HandleTypeDef *hi2c, uint8_t address, float overcurrent_limit_A, float overvoltage_limit_V);
 
-// configures one hardware alert. thresholds are in amps or volts, as selected
+// configures one hardware alert using the selected limit stored in the sensor
 ina260_status ina260_configureAlert(ina260 *sensor, ina260_alert_type type,
-                                    float threshold, bool latch);
+                                    bool latch);
 
-// reads whether the configured alert function has triggered
-ina260_status ina260_readAlertStatus(ina260 *sensor, bool *alert_active);
+// reads which configured hardware alert has triggered
+ina260_status ina260_readAlertStatus(ina260 *sensor, bool *overcurrent_active,
+                                     bool *overvoltage_active);
 
-// reads all three measurements, output is updated only if all succeed
+// reads all measurements and whether or not overcurrent/overvoltage has been triggered
 ina260_status ina260_readAll(ina260 *sensor, ina260_measurements *measurements);
 
 ina260_status ina260_readCurrent(ina260 *sensor, float *current);
