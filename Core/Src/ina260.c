@@ -1,6 +1,6 @@
 #include "ina260.h"
 
-#define INA260_TIMEOUT_MS 20U
+#define INA260_TIMEOUT_MS 5U
 
 /**
  * Checks whether an INA260 instance has a valid I2C handle and address.
@@ -67,7 +67,7 @@ static ina260_status writeRegister16Bit(ina260 *sensor, uint8_t reg, uint16_t va
 
     if (HAL_I2C_Mem_Write(sensor -> hi2c, (uint16_t) sensor -> address << 1, reg,
                           I2C_MEMADD_SIZE_8BIT, buffer, 2,
-                          timeout) != HAL_OK)
+                          INA260_TIMEOUT_MS) != HAL_OK)
     {
         return i2c_error;
     }
@@ -85,7 +85,9 @@ static ina260_status writeRegister16Bit(ina260 *sensor, uint8_t reg, uint16_t va
  * @return success if the operation completes successfully; otherwise an
  *         error describing invalid arguments, I2C failure, wrong device ID
  */
-ina260_status ina260_init(ina260 *sensor, I2C_HandleTypeDef *hi2c, uint8_t address, float overcurrent_limit_A, float overvoltage_limit_V)
+ina260_status ina260_init(ina260 *sensor, I2C_HandleTypeDef *hi2c, 
+                          uint8_t address, float overcurrent_limit_A, 
+                          float overvoltage_limit_V)
 {
     if (sensor == NULL || hi2c == NULL || address > 0x7F)
     {
