@@ -22,8 +22,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 
-#include "ina260.h"
-#include <stdio.h>
+#include "pdu_monitor.h"
 
 /* USER CODE END Includes */
 
@@ -35,8 +34,7 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 
-// 2 retries allowed
-#define MAX_ATTEMPTS 3U
+// 100 samples per second
 #define INTERVAL_MS 10U
 
 /* USER CODE END PD */
@@ -52,10 +50,6 @@ FDCAN_HandleTypeDef hfdcan1;
 I2C_HandleTypeDef hi2c3;
 
 /* USER CODE BEGIN PV */
-
-// for the interrupts
-volatile bool alert12v = false;
-volatile bool alert5v = false;
 
 /* USER CODE END PV */
 
@@ -102,61 +96,13 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
-  MX_FDCAN1_Init();
   MX_I2C3_Init();
   /* USER CODE BEGIN 2 */
 
-  ina260 ina12v;
-  ina260 ina5v;
+  pdu_monitor_init(&hi2c3);
+  pdu_monitor_enableRails();
 
-  ina260_status stat12v = ina260_init(&ina12v, &hi2c3, 0x40, 6.5f, 13.2f);
-  ina260_status stat5v  = ina260_init(&ina5v,  &hi2c3, 0x41, 3.0f, 5.5f);
-
-  bool ina12v_ok = (stat12v == success);
-  bool ina5v_ok  = (stat5v == success);
-
-  if (ina12v_ok)
-  {
-    ina12v_ok = ina260_configureAlert(&ina12v, overcurrent_alert, true) == success;
-  }
-  if (ina5v_ok)
-  {
-    ina5v_ok = ina260_configureAlert(&ina5v, overcurrent_alert, true) == success;
-  }
-
-  bool fault12v = false;
-  bool fault5v = false;
-
-  uint8_t fail12v = 0;
-  uint8_t fail5v = 0;
-
-  ina260_measurements m12 = {0};
-  ina260_measurements m5 = {0};
   uint32_t lastSensor = 0;
-
-
-  // turns on the rails if the respective INA260 is initialized and the 
-  // overcurrent alert is set successfully
-
-  if (ina12v_ok && !alert12v)
-  {
-    HAL_GPIO_WritePin(EN_12v_GPIO_Port, EN_12v_Pin, GPIO_PIN_SET);
-    if (alert12v)
-    {
-      fault12v = true;
-      HAL_GPIO_WritePin(EN_12v_GPIO_Port, EN_12v_Pin, GPIO_PIN_RESET);
-    }
-  }
-
-  if (ina5v_ok && !alert5v)
-  {
-    HAL_GPIO_WritePin(EN_5v_GPIO_Port, EN_5v_Pin, GPIO_PIN_SET);
-    if (alert5v)
-    {
-      fault5v = true;
-      HAL_GPIO_WritePin(EN_5v_GPIO_Port, EN_5v_Pin, GPIO_PIN_RESET);
-    }
-  }
 
   /* USER CODE END 2 */
 
@@ -168,65 +114,12 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
     uint32_t now = HAL_GetTick();
-
-    if (alert12v)
-    {
-      fault12v = true;
-    }
-
-    if (alert5v)
-    {
-      fault5v = true;
-    }
-
     if (now - lastSensor >= INTERVAL_MS)
     {
       lastSensor = now;
-
-      if (ina12v_ok && !fault12v)
-      {
-        if (ina260_readAll(&ina12v, &m12) != success)
-        {
-          if (++fail12v >= MAX_ATTEMPTS)
-          {
-            ina12v_ok = false;
-            fault12v = true;
-            HAL_GPIO_WritePin(EN_12v_GPIO_Port, EN_12v_Pin, GPIO_PIN_RESET);
-          }
-        }
-        else
-        {
-          fail12v = 0;
-          if (m12.overcurrent || m12.overvoltage)
-          {
-            fault12v = true;
-            HAL_GPIO_WritePin(EN_12v_GPIO_Port, EN_12v_Pin, GPIO_PIN_RESET);
-          }
-        }
-      }
-
-      if (ina5v_ok && !fault5v)
-      {
-        if (ina260_readAll(&ina5v, &m5) != success)
-        {
-          if (++fail5v >= MAX_ATTEMPTS)
-          {
-            ina5v_ok = false;
-            fault5v = true;
-            HAL_GPIO_WritePin(EN_5v_GPIO_Port, EN_5v_Pin, GPIO_PIN_RESET);
-          }
-        }
-        else
-        {
-          fail5v = 0;
-          if (m5.overcurrent || m5.overvoltage)
-          {
-            fault5v = true;
-            HAL_GPIO_WritePin(EN_5v_GPIO_Port, EN_5v_Pin, GPIO_PIN_RESET);
-          }
-        }
-      }
+      pdu_monitor_update();
     }
+
   }
   /* USER CODE END 3 */
 }
@@ -410,25 +303,15 @@ static void MX_GPIO_Init(void)
 /* USER CODE BEGIN 4 */
 
 /**
- * Overrides the HAL's weak EXTI callback. Any other EXTI pin handling must
- * also be added here; this one only handles the two INA260 alert pins.
- * On an alert, it shuts off the matching rail and sets the alert flag. 
+ * Routes INA260 alert interrupts to the power monitor, which shuts off the
+ * matching rail.
  *
  * @param GPIO_Pin Bitmask of whichever GPIO pin triggered the interrupt
  */
 
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
-  if (GPIO_Pin == ALERT_12v_Pin)
-  {
-    HAL_GPIO_WritePin(EN_12v_GPIO_Port, EN_12v_Pin, GPIO_PIN_RESET);
-    alert12v = true;
-  }
-  else if (GPIO_Pin == ALERT_5v_Pin)
-  {
-    HAL_GPIO_WritePin(EN_5v_GPIO_Port, EN_5v_Pin, GPIO_PIN_RESET);
-    alert5v = true;
-  }
+  pdu_monitor_handleAlert(GPIO_Pin);
 }
 
 /* USER CODE END 4 */
