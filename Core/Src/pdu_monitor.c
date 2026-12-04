@@ -234,6 +234,18 @@ void pdu_monitor_handleAlert(uint16_t GPIO_Pin)
 }
 
 /**
+ * Emergency stop: disables both rails and latches them off until reset.
+ */
+void pdu_monitor_estop(void)
+{
+    disable12v();
+    disable5v();
+    fault12v = true;
+    fault5v = true;
+    monitorStatus.errors |= estop_active;
+}
+
+/**
  * Returns the latest measurements and latched fault bits.
  *
  * @return pointer to the monitor status

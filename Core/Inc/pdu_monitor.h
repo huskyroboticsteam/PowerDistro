@@ -12,7 +12,8 @@ enum
     sensor_error_12v  = 1u << 2,
     overcurrent5v     = 1u << 3,
     overvoltage5v     = 1u << 4,
-    sensor_error_5v   = 1u << 5
+    sensor_error_5v   = 1u << 5,
+    estop_active      = 1u << 6
 };
 
 /* Latest rail measurements and latched faults.
@@ -49,6 +50,11 @@ void pdu_monitor_enableRails(void);
  * @param gpio_pin GPIO pin that triggered the interrupt
  */
 void pdu_monitor_handleAlert(uint16_t gpio_pin);
+
+/**
+ * Emergency stop: disables both rails and latches them off.
+ */
+void pdu_monitor_estop(void);
 
 /**
  * Returns the current measurements and latched fault flags.
