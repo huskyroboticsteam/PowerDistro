@@ -23,6 +23,7 @@
 /* USER CODE BEGIN Includes */
 
 #include "pdu_monitor.h"
+#include "pdu_can.h"
 
 /* USER CODE END Includes */
 
@@ -36,6 +37,10 @@
 
 // 100 samples per second
 #define INTERVAL_MS 10U
+
+// CAN telemetry at 10 Hz, heartbeat at 1 Hz
+#define CAN_STATUS_MS    100U
+#define CAN_HEARTBEAT_MS 1000U
 
 /* USER CODE END PD */
 
@@ -98,11 +103,18 @@ int main(void)
   MX_GPIO_Init();
   MX_I2C3_Init();
   /* USER CODE BEGIN 2 */
+  MX_FDCAN1_Init();
+  if (pdu_can_init(&hfdcan1) != 0U)
+  {
+    Error_Handler();
+  }
 
   pdu_monitor_init(&hi2c3);
   pdu_monitor_enableRails();
 
   uint32_t lastSensor = 0;
+  uint32_t lastStatus = 0;
+  uint32_t lastHeartbeat = 0;
 
   /* USER CODE END 2 */
 
@@ -118,6 +130,20 @@ int main(void)
     {
       lastSensor = now;
       pdu_monitor_update();
+    }
+
+    pdu_can_poll();
+
+    if (now - lastStatus >= CAN_STATUS_MS)
+    {
+      lastStatus = now;
+      pdu_can_sendStatus();
+    }
+
+    if (now - lastHeartbeat >= CAN_HEARTBEAT_MS)
+    {
+      lastHeartbeat = now;
+      pdu_can_sendHeartbeat();
     }
 
   }
@@ -183,18 +209,18 @@ static void MX_FDCAN1_Init(void)
   hfdcan1.Init.ClockDivider = FDCAN_CLOCK_DIV1;
   hfdcan1.Init.FrameFormat = FDCAN_FRAME_CLASSIC;
   hfdcan1.Init.Mode = FDCAN_MODE_NORMAL;
-  hfdcan1.Init.AutoRetransmission = DISABLE;
+  hfdcan1.Init.AutoRetransmission = ENABLE;
   hfdcan1.Init.TransmitPause = DISABLE;
   hfdcan1.Init.ProtocolException = DISABLE;
-  hfdcan1.Init.NominalPrescaler = 16;
-  hfdcan1.Init.NominalSyncJumpWidth = 1;
-  hfdcan1.Init.NominalTimeSeg1 = 1;
-  hfdcan1.Init.NominalTimeSeg2 = 1;
+  hfdcan1.Init.NominalPrescaler = 4;
+  hfdcan1.Init.NominalSyncJumpWidth = 4;
+  hfdcan1.Init.NominalTimeSeg1 = 27;
+  hfdcan1.Init.NominalTimeSeg2 = 4;
   hfdcan1.Init.DataPrescaler = 1;
   hfdcan1.Init.DataSyncJumpWidth = 1;
   hfdcan1.Init.DataTimeSeg1 = 1;
   hfdcan1.Init.DataTimeSeg2 = 1;
-  hfdcan1.Init.StdFiltersNbr = 0;
+  hfdcan1.Init.StdFiltersNbr = 4;
   hfdcan1.Init.ExtFiltersNbr = 0;
   hfdcan1.Init.TxFifoQueueMode = FDCAN_TX_FIFO_OPERATION;
   if (HAL_FDCAN_Init(&hfdcan1) != HAL_OK)
